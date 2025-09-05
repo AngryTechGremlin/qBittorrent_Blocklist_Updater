@@ -1,53 +1,19 @@
 #!/usr/bin/env bash
 
-# QBittorrent IP Filter Updater & Manager
+# Blocklist Downloader & Processor (No qBittorrent logic)
 # Version: 2.0
 # Author: Enhanced by Community
 # License: GPL-3.0
-# Repository: https://github.com/yourusername/qbittorrent-ipfilter-updater
 
 # Description:
-# This script automatically updates and manages IP filters for qBittorrent.
-# It downloads and processes multiple blocklists from various sources to create
-# a comprehensive IP filter that blocks malicious peers, known bad actors,
-# spam sources, and potentially harmful IPs.
-#
-# Features:
-# - Automatic detection of qBittorrent installation (apt, rpm, flatpak)
-# - Downloads and processes 40+ blocklists
-# - Removes duplicate entries while preserving unique IPs
-# - Supports multiple formats (P2P, CIDR, individual IPs)
-# - Caches downloads to prevent unnecessary updates
-# - Provides detailed statistics and progress information
-#
-# Usage: ./QT.sh [--force] [--quiet] [--help]
-#   --force: Force update even if cache is fresh
-#   --quiet: Minimal output
-#   --help:  Show this help message
+# This script downloads and processes multiple blocklists from various sources to create
+# comprehensive IP filter .dat files for introspection. All output is dumped to the current directory.
 
-# Function to search for qBittorrent directory if not found in default location
-find_qbittorrent_dir() {
-    local default_dir="$HOME/.var/app/org.qbittorrent.qBittorrent/data/qBittorrent"
-    local fallback_dir="$HOME/.local/share/qBittorrent"
-    local script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-    if [ -f "$HOME/.var/app/org.qbittorrent.qBittorrent/config/qBittorrent/qBittorrent.conf" ]; then
-        local config_path="$HOME/.var/app/org.qbittorrent.qBittorrent/config/qBittorrent/qBittorrent.conf"
-        local configured_path=$(grep "^Session\\\\IPFilter=" "$config_path" | cut -d'=' -f2)
-        if [ ! -z "$configured_path" ]; then
-            echo "$(dirname "$configured_path")"
-            return
-        fi
-    fi
-
-    if [ -d "$default_dir" ]; then
-        echo "$default_dir"
-    elif [ -d "$fallback_dir" ]; then
-        echo "$fallback_dir"
-    else
-        echo "$script_dir"
-    fi
-}
+## Set output and blocklist directories to current directory
+BLOCKLIST_DIR="$(pwd)"
+CACHE_DIR="$HOME/.cache/qbittorrent_blocklists"
+mkdir -p "$CACHE_DIR"
+cd "$BLOCKLIST_DIR" || { echo "Failed to change directory to $BLOCKLIST_DIR."; exit 1; }
 
 # Function to convert CIDR to IP ranges
 cidr_to_range() {
@@ -72,103 +38,12 @@ cidr_to_range() {
 # Export the function so it's available to subshells
 export -f cidr_to_range
 
-# Check for qBittorrent installation and version
-check_qbittorrent_installation() {
-    local qbt_found=false
-    local qbt_version=""
-    local install_type=""
-
-    # Check APT installation
-    if command -v apt >/dev/null 2>&1; then
-        if dpkg -l | grep -q qbittorrent; then
-            qbt_version=$(dpkg -l | grep qbittorrent | awk '{print $3}')
-            install_type="APT"
-            qbt_found=true
-        fi
-    fi
-
-    # Check RPM installation
-    if command -v rpm >/dev/null 2>&1; then
-        if rpm -qa | grep -q qbittorrent; then
-            qbt_version=$(rpm -qa | grep qbittorrent | awk -F'-' '{print $2}')
-            install_type="RPM"
-            qbt_found=true
-        fi
-    fi
-
-    # Check Flatpak installation
-    if command -v flatpak >/dev/null 2>&1; then
-        if flatpak list | grep -q org.qbittorrent.qBittorrent; then
-            qbt_version=$(flatpak info org.qbittorrent.qBittorrent | grep Version | awk '{print $2}')
-            install_type="Flatpak"
-            qbt_found=true
-        fi
-    fi
-
-    if [ "$qbt_found" = true ]; then
-        echo "qBittorrent detected:"
-        echo "- Installation type: $install_type"
-        echo "- Version: $qbt_version"
-        
-        # Check for updates
-        case $install_type in
-            "APT")
-                if apt list --upgradable 2>/dev/null | grep -q qbittorrent; then
-                    echo "- Update available through APT"
-                    read -p "Would you like to update qBittorrent? [y/N] " -n 1 -r
-                    echo
-                    if [[ $REPLY =~ ^[Yy]$ ]]; then
-                        sudo apt update && sudo apt upgrade qbittorrent -y
-                    fi
-                fi
-                ;;
-            "RPM")
-                if command -v dnf >/dev/null 2>&1; then
-                    if dnf check-update qbittorrent >/dev/null 2>&1; then
-                        echo "- Update available through DNF"
-                        read -p "Would you like to update qBittorrent? [y/N] " -n 1 -r
-                        echo
-                        if [[ $REPLY =~ ^[Yy]$ ]]; then
-                            sudo dnf update qbittorrent -y
-                        fi
-                    fi
-                fi
-                ;;
-            "Flatpak")
-                if flatpak remote-ls --updates | grep -q org.qbittorrent.qBittorrent; then
-                    echo "- Update available through Flatpak"
-                    read -p "Would you like to update qBittorrent? [y/N] " -n 1 -r
-                    echo
-                    if [[ $REPLY =~ ^[Yy]$ ]]; then
-                        flatpak update org.qbittorrent.qBittorrent -y
-                    fi
-                fi
-                ;;
-        esac
-    else
-        echo "qBittorrent not found. Please install it first:"
-        echo "- APT: sudo apt install qbittorrent"
-        echo "- RPM: sudo dnf install qbittorrent"
-        echo "- Flatpak: flatpak install flathub org.qbittorrent.qBittorrent"
-        exit 1
-    fi
-}
-
-# Locate the qBittorrent data directory
-QBT_DIR=$(find_qbittorrent_dir)
-
-# Check if the qBittorrent directory exists
-if [ -z "$QBT_DIR" ]; then
-    echo "qBittorrent directory not found."
-    exit 1
-fi
-
-# Define the blocklist directory and ensure it exists
-BLOCKLIST_DIR="$QBT_DIR/BT_backup"
+## Define the blocklist directory and ensure it exists
+BLOCKLIST_DIR="$PWD/BT_backup"
 mkdir -p "$BLOCKLIST_DIR"
 cd "$BLOCKLIST_DIR" || { echo "Failed to change directory to $BLOCKLIST_DIR."; exit 1; }
 
-# Create cache directory for metadata
+## Create cache directory for metadata
 CACHE_DIR="$HOME/.cache/qbittorrent_blocklists"
 mkdir -p "$CACHE_DIR"
 
@@ -429,9 +304,6 @@ process_blocklists() {
     echo "Blocklists have been updated and combined into ipfilter.dat in $output_dir."
     echo "The file contains $final_count IP ranges."
     
-    # Create symlink to the output file
-    ln -sf "$output_file" "$(dirname "$output_dir")/ipfilter.dat"
-    
     # Cleanup
     rm -f "$temp_file"
 }
@@ -565,20 +437,17 @@ download_blocklists() {
     download_blocklist "https://someonewhocares.org/hosts/hosts" "blocklist_pollock.txt"
 }
 
-# Main script
-echo "QBittorrent IP Filter Updater & Manager"
+## Main script
+echo "Blocklist Downloader & Processor (No qBittorrent logic)"
 echo "======================================="
 echo
-
-# Check qBittorrent installation first
-check_qbittorrent_installation
 
 # Create cache directory
 mkdir -p "$CACHE_DIR"
 
 # Show initial statistics
 echo
-echo "Starting IP filter update process:"
+echo "Starting blocklist download and processing:"
 echo "- Cache directory: $CACHE_DIR"
 echo "- Output directory: $BLOCKLIST_DIR"
 echo "- Number of blocklist sources: 40+"
@@ -590,13 +459,96 @@ download_blocklists
 # Process the downloaded lists
 process_blocklists "raw_blocklist.tmp" "$BLOCKLIST_DIR"
 
+# Update qBittorrent.ini if present
+
+# Auto-detect config file (ini or conf)
+QBITTORRENT_INI="$HOME/.config/qBittorrent/qBittorrent.ini"
+QBITTORRENT_CONF="$HOME/.config/qBittorrent/qBittorrent.conf"
+IPFILTER_PATH="$BLOCKLIST_DIR/ipfilter.dat"
+
+if [ -f "$QBITTORRENT_CONF" ]; then
+    echo "Updating qBittorrent.conf with new ipfilter.dat path..."
+    tmpfile=$(mktemp)
+    awk -v ipfilter="$IPFILTER_PATH" '
+    BEGIN { in_bt=0; ipfilter_set=0; ipfiltering_set=0 }
+    {
+        if ($0 ~ /^\[BitTorrent\]/) {
+            print $0
+            in_bt=1
+            next
+        }
+        if (in_bt && $0 ~ /^\[/) {
+            # Leaving [BitTorrent] section
+            if (!ipfilter_set) print "Session\\IPFilter=" ipfilter
+            if (!ipfiltering_set) print "Session\\IPFilteringEnabled=true"
+            in_bt=0
+        }
+        if (in_bt && $0 ~ /^Session\\IPFilter=/) {
+            print "Session\\IPFilter=" ipfilter
+            ipfilter_set=1
+            next
+        }
+        if (in_bt && $0 ~ /^Session\\IPFilteringEnabled=/) {
+            print "Session\\IPFilteringEnabled=true"
+            ipfiltering_set=1
+            next
+        }
+        print $0
+    }
+    END {
+        if (in_bt) {
+            if (!ipfilter_set) print "Session\\IPFilter=" ipfilter
+            if (!ipfiltering_set) print "Session\\IPFilteringEnabled=true"
+        }
+    }
+    ' "$QBITTORRENT_CONF" > "$tmpfile"
+    mv "$tmpfile" "$QBITTORRENT_CONF"
+    echo "qBittorrent.conf updated."
+elif [ -f "$QBITTORRENT_INI" ]; then
+    echo "Updating qBittorrent.ini with new ipfilter.dat path..."
+    tmpfile=$(mktemp)
+    awk -v ipfilter="$IPFILTER_PATH" '
+    BEGIN { in_bt=0; ipfilter_set=0; ipfiltering_set=0 }
+    {
+        if ($0 ~ /^\[BitTorrent\]/) {
+            print $0
+            in_bt=1
+            next
+        }
+        if (in_bt && $0 ~ /^\[/) {
+            # Leaving [BitTorrent] section
+            if (!ipfilter_set) print "Session\\IPFilter=" ipfilter
+            if (!ipfiltering_set) print "Session\\IPFilteringEnabled=true"
+            in_bt=0
+        }
+        if (in_bt && $0 ~ /^Session\\IPFilter=/) {
+            print "Session\\IPFilter=" ipfilter
+            ipfilter_set=1
+            next
+        }
+        if (in_bt && $0 ~ /^Session\\IPFilteringEnabled=/) {
+            print "Session\\IPFilteringEnabled=true"
+            ipfiltering_set=1
+            next
+        }
+        print $0
+    }
+    END {
+        if (in_bt) {
+            if (!ipfilter_set) print "Session\\IPFilter=" ipfilter
+            if (!ipfiltering_set) print "Session\\IPFilteringEnabled=true"
+        }
+    }
+    ' "$QBITTORRENT_INI" > "$tmpfile"
+    mv "$tmpfile" "$QBITTORRENT_INI"
+    echo "qBittorrent.ini updated."
+else
+    echo "No qBittorrent config file found (neither .ini nor .conf). Skipping config update."
+fi
+
 # Show final statistics
 echo
-echo "IP Filter Update Complete!"
-echo "=========================="
-echo "- Total IP ranges processed: $total_count"
-echo "- Duplicate entries removed: $duplicate_count"
-echo "- Final unique IP ranges: $final_count"
+echo "Blocklist Processing Complete!"
+echo "==============================="
+echo "All .dat files have been dumped to: $BLOCKLIST_DIR"
 echo
-echo "The IP filter has been updated and is now active in qBittorrent."
-echo "Location: $BLOCKLIST_DIR/ipfilter.dat"

@@ -1,6 +1,4 @@
-
- 
-QBittorrent IP Filter Manager
+# QBittorrent IP Filter Manager
 version: 2.1
 License: GPL-2.0
 
@@ -13,7 +11,7 @@ License: GPL-2.0
  FEATURES:
  
  1. Installation Detection:
-    - Automatically detects qBittorrent installation (APT, RPM, Flatpak)
+    - Automatically detects qBittorrent installation (APT, RPM, Flatpak, MacOS)
     - Checks for and offers to install updates
     - Finds correct configuration directory
 
@@ -38,3 +36,16 @@ License: GPL-2.0
     - Displays processing statistics
     - Reports final IP counts
     - Shows duplicate removal stats
+
+USAGE NOTES:
+- On macOS, you may need to make the script executable before running:
+  ```sh
+  chmod +x TORRENTBLOCK.sh
+  ```
+- You may need to install `curl`, `awk`, `sed`, and other standard utilities if not present.
+- The script automatically detects and updates the correct qBittorrent configuration file:
+  - For MacOS installations, it updates `qBittorrent.ini`.
+  - For Flatpak and some Linux setups, it updates `qBittorrent.conf`.
+- The script ensures that the IP filter settings are placed under the `[BitTorrent]` section in either file.
+- Make sure to backup your qBittorrent configuration before running the script.
+
